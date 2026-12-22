@@ -1,0 +1,45 @@
+name: Test cask
+
+on:
+  pull_request:
+    paths:
+      - "Casks/**"
+  push:
+    branches: [main]
+    paths:
+      - "Casks/**"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  test:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+
+      - name: Audit
+        run: brew audit --strict --cask "${{ steps.set-up-homebrew.outputs.tap-name }}/qbittorrent-enhanced"
+
+      - name: Install
+        run: |
+          appdir="${RUNNER_TEMP}/Applications"
+          mkdir -p "$appdir"
+          brew install --cask --appdir="$appdir" "${{ steps.set-up-homebrew.outputs.tap-name }}/qbittorrent-enhanced"
+
+      - name: Verify Gatekeeper workaround
+        run: |
+          app="${RUNNER_TEMP}/Applications/qBittorrent.app"
+          test -d "$app"
+          if xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then
+            echo "quarantine attribute is still present on ${app}" >&2
+            exit 1
+          fi

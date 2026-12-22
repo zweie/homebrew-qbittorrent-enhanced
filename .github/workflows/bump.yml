@@ -1,0 +1,68 @@
+name: Check upstream and bump cask
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump-qbittorrent-enhanced
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -xeuo pipefail {0}
+
+jobs:
+  bump:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Set up Homebrew
+        id: set-up-homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+
+      - name: Set up git
+        id: git_setup
+        uses: Homebrew/actions/git-user-config@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+
+      - name: Bump cask and push directly to main
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_GIT_COMMITTER_NAME: ${{ steps.git_setup.outputs.name }}
+          HOMEBREW_GIT_COMMITTER_EMAIL: ${{ steps.git_setup.outputs.email }}
+          TAP_NAME: ${{ steps.set-up-homebrew.outputs.tap-name }}
+          REPO_PATH: ${{ steps.set-up-homebrew.outputs.repository-path }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cask="$TAP_NAME/qbittorrent-enhanced"
+          current_version="$(brew info --cask --json=v2 "$cask" | jq -r '.casks[0].version')"
+          latest_tag="$(gh api "repos/c0re100/qBittorrent-Enhanced-Edition/releases/latest" --jq .tag_name)"
+          latest_version="${latest_tag#release-}"
+
+          if ! brew ruby -e 'exit(Gem::Version.new(ARGV[0]) > Gem::Version.new(ARGV[1]) ? 0 : 1)' "$latest_version" "$current_version"; then
+            echo "Already up to date: ${current_version} (latest upstream: ${latest_version})"
+            exit 0
+          fi
+
+          echo "Bumping ${current_version} -> ${latest_version}"
+          brew bump-cask-pr --version="$latest_version" --write-only --no-audit --no-style "$cask"
+
+          brew audit --strict --cask "$cask"
+          appdir="${RUNNER_TEMP}/Applications"
+          mkdir -p "$appdir"
+          brew install --cask --appdir="$appdir" "$cask"
+          app="${appdir}/qBittorrent.app"
+          test -d "$app"
+          if xattr -p com.apple.quarantine "$app" >/dev/null 2>&1; then
+            echo "quarantine attribute is still present on ${app}" >&2
+            exit 1
+          fi
+
+          gh auth setup-git
+          git -C "$REPO_PATH" add Casks/qbittorrent-enhanced.rb
+          git -C "$REPO_PATH" commit -m "qbittorrent-enhanced ${latest_version}"
+          git -C "$REPO_PATH" push origin HEAD:main
