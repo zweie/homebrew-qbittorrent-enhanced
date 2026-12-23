@@ -64,4 +64,4 @@ brew update
 brew upgrade --cask qbittorrent-enhanced
 ```
 
-本仓库的 cask 和 CI 配置借助 Claude 编写。
+本仓库的 cask 和 CI 配置借助 大肥鱼 编写。
